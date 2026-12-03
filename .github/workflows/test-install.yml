@@ -1,0 +1,64 @@
+name: Test installer on macOS
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 6 * * 1" # weekly, to catch broken downloads early
+
+jobs:
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15-intel, macos-14, macos-15]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install the way a user does (curl | bash), with only base macOS tools on PATH
+        run: |
+          env -i HOME="$HOME" USER="$USER" TMPDIR="$TMPDIR" PATH=/usr/bin:/bin:/usr/sbin:/sbin \
+            NO_OPEN=1 INSTALL_DIR="$HOME/Applications" \
+            REPO_RAW="https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}" \
+            bash -c 'cat install.sh | bash'
+
+      - name: Check the app bundle
+        run: |
+          APP="$HOME/Applications/MP3 Downloader.app"
+          ls -la "$APP/Contents/MacOS" "$APP/Contents/Resources/bin"
+          plutil -lint "$APP/Contents/Info.plist"
+          for f in ffmpeg ffprobe deno; do file "$APP/Contents/Resources/bin/$f"; codesign -v "$APP/Contents/Resources/bin/$f"; done
+
+      - name: Open the window (self test, via the app launcher)
+        run: |
+          APP="$HOME/Applications/MP3 Downloader.app"
+          env -i HOME="$HOME" USER="$USER" TMPDIR="$TMPDIR" PATH=/usr/bin:/bin \
+            "$APP/Contents/MacOS/MP3 Downloader" --selftest
+          cat "$HOME/Library/Logs/MP3 Downloader.log"
+          grep -q "selftest: window built OK" "$HOME/Library/Logs/MP3 Downloader.log"
+
+      - name: Download and convert to MP3 (non-YouTube file)
+        run: |
+          RES="$HOME/Applications/MP3 Downloader.app/Contents/Resources"
+          OUT="$RUNNER_TEMP/out1"
+          env -i HOME="$HOME" TMPDIR="$TMPDIR" PATH=/usr/bin:/bin \
+            "$RES/python/bin/python3" "$RES/app.py" --cli "https://upload.wikimedia.org/wikipedia/commons/c/c8/Example.ogg" "$OUT"
+          find "$OUT" -type f
+          MP3="$(find "$OUT" -name '*.mp3' | head -1)"
+          "$RES/bin/ffprobe" -hide_banner "$MP3" 2>&1 | grep -i "Audio: mp3"
+
+      - name: Download from YouTube (may be blocked on cloud machines)
+        continue-on-error: true
+        run: |
+          RES="$HOME/Applications/MP3 Downloader.app/Contents/Resources"
+          OUT="$RUNNER_TEMP/out2"
+          env -i HOME="$HOME" TMPDIR="$TMPDIR" PATH=/usr/bin:/bin \
+            "$RES/python/bin/python3" "$RES/app.py" --cli "https://www.youtube.com/watch?v=jNQXAC9IVRw" "$OUT"
+          find "$OUT" -type f
+
+      - name: Re-running the installer repairs/updates in place
+        run: |
+          env -i HOME="$HOME" USER="$USER" TMPDIR="$TMPDIR" PATH=/usr/bin:/bin:/usr/sbin:/sbin \
+            NO_OPEN=1 INSTALL_DIR="$HOME/Applications" bash install.sh
