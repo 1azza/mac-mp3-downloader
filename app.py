@@ -104,7 +104,7 @@ def build_command(urls, out_dir, quality="0", skip_done=True, cover_art=True, br
            "--format", "bestaudio/best",
            "--extract-audio", "--audio-format", "mp3", "--audio-quality", quality,
            "--embed-metadata",
-           "--parse-metadata", "%(playlist_title,channel,uploader)s:%(meta_album)s",
+           "--parse-metadata", "%(playlist_title,channel,uploader|)s:%(meta_album)s",
            "--retries", "10", "--fragment-retries", "10", "--extractor-retries", "5",
            "--sleep-requests", "0.5", "--sleep-interval", "1", "--max-sleep-interval", "4",
            "--paths", str(out_dir),
